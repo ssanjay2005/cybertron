@@ -35,7 +35,7 @@ const checkTeamUnique = async (name) => {
 
   setChecking(true);
   try {
-    const data = await postJSON("/check-unique", {
+    const data = await postJSON("/check-team-unique", {
       teamName: name,
     });
 
