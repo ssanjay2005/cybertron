@@ -23,6 +23,7 @@ export default function IntroVideo({ onFinish }) {
         disablePictureInPicture
         preload="auto"
         onEnded={safeFinish}
+        onError={safeFinish}
         className="
           absolute inset-0
           w-full h-full
@@ -30,7 +31,7 @@ export default function IntroVideo({ onFinish }) {
           scale-[1.15]
         "
       >
-        <source src="/intro.mp4" type="video/mp4" />
+        <source src={`${process.env.PUBLIC_URL}/intro.mp4`} type="video/mp4" />
       </video>
 
       {/* HACKING SCANLINES OVERLAY */}

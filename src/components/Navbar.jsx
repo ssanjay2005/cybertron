@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Menu, X } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
@@ -24,7 +24,7 @@ export default function Navbar() {
               key={link.name}
               className="cursor-pointer hover:text-cyan-400 transition"
             >
-              <a href={link.href}>{link.name}</a>
+              {link.href === "/" ? <Link to="/">{link.name}</Link> : <a href={link.href}>{link.name}</a>}
             </li>
           ))}
 
@@ -63,7 +63,11 @@ export default function Navbar() {
         <div className="md:hidden bg-black/80 backdrop-blur-md border-t border-cyan-400/20">
           <div className="flex flex-col px-6 py-4 space-y-4 text-gray-300 tracking-widest">
 
-            {navLinks.map((link) => (
+            {navLinks.map((link) => link.href === "/" ? (
+              <Link key={link.name} to="/" onClick={() => setIsOpen(false)}>
+                {">"} {link.name}
+              </Link>
+            ) : (
               <a
                 key={link.name}
                 href={link.href}

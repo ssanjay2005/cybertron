@@ -1,4 +1,5 @@
 import React, { Component } from "react";
+import { Navigate } from "react-router-dom";
 import { postJSON, postForm } from "../api";
 
 import {
@@ -9,13 +10,16 @@ import {
   Loader2,
 } from "lucide-react";
 import MatrixRain from "./MatrixRain";
+import { withRouter } from "./withRouter";
+
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 class Payment extends Component {
   constructor(props) {
     super(props);
 
     this.state = {
-      registrationData: null,
+      registrationData: undefined,
       transactionId: "",
       screenshot: null,
       previewUrl: null,
@@ -32,153 +36,110 @@ class Payment extends Component {
     this.txnDebounceTimer = null;
   }
 
-componentDidMount() {
-  const data = localStorage.getItem("registrationData");
-
-  if (!data) {
-    // ❌ Block direct /payment access
-    window.location.replace("/register");
-    return;
+  componentDidMount() {
+    try {
+      const data = JSON.parse(localStorage.getItem("registrationData"));
+      if (data?.teamName && data.member1 && data.member2) {
+        this.setState({ registrationData: data });
+        return;
+      }
+    } catch {
+      // A corrupt draft cannot be submitted.
+    }
+    this.setState({ registrationData: null });
   }
 
-  this.setState({ registrationData: JSON.parse(data) });
-}
+  componentWillUnmount() {
+    clearTimeout(this.txnDebounceTimer);
+    this.txnCheck?.abort();
+    if (this.state.previewUrl) URL.revokeObjectURL(this.state.previewUrl);
+  }
 
-
-  // ================= FILE =================
-  handleFileChange = (e) => {
-    const file = e.target.files[0];
-    const errors = { ...this.state.errors };
-
+  handleFileChange = (event) => {
+    const file = event.target.files[0];
     if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      errors.screenshot = "Only image files allowed";
-      this.setState({ errors });
-      return;
+    if (this.state.previewUrl) URL.revokeObjectURL(this.state.previewUrl);
+    let error = "";
+    if (!IMAGE_TYPES.includes(file.type)) {
+      error = "Select a PNG, JPEG or WebP screenshot.";
+    } else if (!file.size || file.size > 4 * 1024 * 1024) {
+      error = "Screenshot must be between 1 byte and 4 MB.";
     }
-
-    if (file.size > 5 * 1024 * 1024) {
-      errors.screenshot = "File must be under 5MB";
-      this.setState({ errors });
-      return;
-    }
-
-    this.setState({
-      screenshot: file,
-      previewUrl: URL.createObjectURL(file),
-      errors: { ...errors, screenshot: "" },
-    });
+    if (error) event.target.value = "";
+    this.setState(({ errors }) => ({
+      screenshot: error ? null : file,
+      previewUrl: error ? null : URL.createObjectURL(file),
+      errors: { ...errors, screenshot: error },
+    }));
   };
 
-  // ================= TXN UNIQUE CHECK =================
-checkTxnUnique = async (txn) => {
-  if (!txn || txn.length < 6) return;
-
-  this.setState({ checkingTxn: true });
-
-  try {
-    const data = await postJSON("/check-txn-unique", {
-      transactionId: txn,
-    });
-
-    this.setState({
-      txnUnique: data.unique,
-      txnMsg: data.message,
-      checkingTxn: false,
-    });
-  } catch {
-    this.setState({
-      txnUnique: false,
-      txnMsg: "Server error while checking transaction",
-      checkingTxn: false,
-    });
-  }
-};
-
-  // ================= DEBOUNCED WRAPPER =================
-  checkTxnUniqueDebounced = (value) => {
+  checkTransaction = (value) => {
     clearTimeout(this.txnDebounceTimer);
-
-    this.txnDebounceTimer = setTimeout(() => {
-      this.checkTxnUnique(value);
+    this.txnCheck?.abort();
+    const txn = value.trim();
+    const valid = /^\S{6,128}$/.test(txn);
+    this.setState(({ errors }) => ({
+      transactionId: value,
+      txnUnique: null,
+      txnMsg: "",
+      checkingTxn: valid,
+      errors: { ...errors, transactionId: txn && !valid ? "Enter 6 to 128 characters without spaces." : "", submission: "" },
+    }));
+    if (!valid) return;
+    const controller = new AbortController();
+    this.txnCheck = controller;
+    this.txnDebounceTimer = setTimeout(async () => {
+      try {
+        const data = await postJSON("/check-txn-unique", {
+          transactionId: txn,
+          registrationId: this.state.registrationData?.registrationId,
+        }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (typeof data.unique !== "boolean") throw new Error("Transaction availability could not be confirmed.");
+        this.setState({ txnUnique: data.unique, txnMsg: data.message, checkingTxn: false });
+      } catch (error) {
+        if (!controller.signal.aborted) this.setState({ txnMsg: error.message, checkingTxn: false });
+      }
     }, 500);
   };
 
-  // ================= VALIDATION =================
-  validateForm = () => {
-    const errors = {};
-    const { transactionId, screenshot } = this.state;
-
-    if (!transactionId.trim()) {
-      errors.transactionId = "Transaction ID is required";
-    } else if (transactionId.length < 6) {
-      errors.transactionId = "Invalid Transaction ID";
-    }
-
+  handleSubmit = async (event) => {
+    event.preventDefault();
+    const { registrationData, transactionId, screenshot, txnUnique, isSubmitting } = this.state;
+    if (isSubmitting || txnUnique !== true) return;
     if (!screenshot) {
-      errors.screenshot = "Payment screenshot required";
-    }
-
-    this.setState({ errors });
-    return Object.keys(errors).length === 0;
-  };
-
-  // ================= SUBMIT =================
-handleSubmit = async (e) => {
-  e.preventDefault();
-
-  if (this.state.txnUnique === false) {
-    alert("Transaction ID already used");
-    return;
-  }
-
-  if (!this.validateForm()) {
-    alert("Fix validation errors");
-    return;
-  }
-
-  this.setState({ isSubmitting: true });
-
-  const { registrationData, transactionId, screenshot } = this.state;
-  const formData = new FormData();
-
-  formData.append("teamName", registrationData.teamName);
-
-  formData.append("m1name", registrationData.member1.name);
-  formData.append("m1College", registrationData.member1.college);
-  formData.append("m1email", registrationData.member1.email);
-  formData.append("m1phone", registrationData.member1.phone);
-
-  formData.append("m2name", registrationData.member2.name || "");
-  formData.append("m2College", registrationData.member2.college || "");
-  formData.append("m2email", registrationData.member2.email || "");
-  formData.append("m2phone", registrationData.member2.phone || "");
-
-  formData.append("transactionId", transactionId);
-  formData.append("screenshot", screenshot);
-
-  try {
-    // ✅ SINGLE backend call
-    const result = await postForm("/submit-payment", formData);
-
-    if (!result.success) {
-      alert(result.error || "Submission failed");
-      this.setState({ isSubmitting: false });
+      this.setState(({ errors }) => ({ errors: { ...errors, screenshot: "Payment screenshot required." } }));
       return;
     }
+    this.setState({ isSubmitting: true, errors: {} });
+    try {
+      let { registrationId, requestId } = registrationData;
+      if (!registrationId) {
+        requestId ||= crypto.randomUUID().replaceAll("-", "");
+        const draft = { ...registrationData, requestId };
+        localStorage.setItem("registrationData", JSON.stringify(draft));
+        this.setState({ registrationData: draft });
+        const result = await postJSON("/register", { ...registrationData, registrationId: requestId });
+        if (!result.success || !result.registrationId) throw new Error("Registration could not be saved.");
+        registrationId = result.registrationId;
+        const savedDraft = { ...draft, registrationId };
+        localStorage.setItem("registrationData", JSON.stringify(savedDraft));
+        this.setState({ registrationData: savedDraft });
+      }
 
-    // ✅ SUCCESS FLOW
-    localStorage.removeItem("registrationData");
-    localStorage.setItem("paymentDone", "true");
-    window.location.href = "/success";
+      const formData = new FormData();
+      formData.append("registrationId", registrationId);
+      formData.append("transactionId", transactionId.trim());
+      formData.append("screenshot", screenshot);
+      const result = await postForm("/submit-payment", formData);
+      if (!result.success) throw new Error(result.error || "Payment could not be submitted.");
 
-  } catch (err) {
-    alert(err.message || "Server not reachable");
-    this.setState({ isSubmitting: false });
-  }
-};
-
+      localStorage.removeItem("registrationData");
+      this.props.navigate("/success", { replace: true, state: { registrationId } });
+    } catch (error) {
+      this.setState({ errors: { submission: error.message }, isSubmitting: false });
+    }
+  };
 
   // ================= UI =================
   render() {
@@ -193,7 +154,8 @@ handleSubmit = async (e) => {
       checkingTxn,
     } = this.state;
 
-    if (!registrationData) return null;
+    if (registrationData === undefined) return null;
+    if (!registrationData) return <Navigate to="/register" replace />;
 
     return (
       <div className="min-h-screen bg-background relative overflow-hidden">
@@ -203,7 +165,8 @@ handleSubmit = async (e) => {
         <div className="relative z-10 min-h-screen flex items-center justify-center px-4 py-12">
           <div className="w-full max-w-lg">
             <button
-              onClick={() => (window.location.href = "/register")}
+              disabled={isSubmitting || Boolean(registrationData.registrationId)}
+              onClick={() => this.props.navigate("/register")}
               className="flex items-center gap-2 text-muted-foreground hover:text-primary mb-6"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -225,15 +188,8 @@ handleSubmit = async (e) => {
                     type="text"
                     placeholder="Transaction ID"
                     value={transactionId}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      this.setState({
-                        transactionId: value,
-                        errors: { ...errors, transactionId: "" },
-                        txnUnique: null,
-                      });
-                      this.checkTxnUniqueDebounced(value);
-                    }}
+                    disabled={isSubmitting}
+                    onChange={(event) => this.checkTransaction(event.target.value)}
                   className={`w-full bg-black text-white border ${
   errors.transactionId || txnUnique === false
     ? "border-red-500"
@@ -245,6 +201,15 @@ transition`}
 
                   />
 
+                  {errors.transactionId && (
+                    <p role="alert" className="text-red-500 text-xs mt-1">{errors.transactionId}</p>
+                  )}
+                  {!checkingTxn && txnUnique === null && txnMsg && (
+                    <p role="alert" className="text-red-500 text-xs mt-1">
+                      {txnMsg}{" "}
+                      <button type="button" className="underline" onClick={() => this.checkTransaction(transactionId)}>Retry</button>
+                    </p>
+                  )}
                   {checkingTxn && (
                     <p className="text-yellow-400 text-xs mt-1">
                       Checking transaction ID…
@@ -267,7 +232,8 @@ transition`}
                     ref={this.fileInputRef}
                     type="file"
                     className="hidden"
-                    accept="image/*"
+                    accept={IMAGE_TYPES.join(",")}
+                    disabled={isSubmitting}
                     onChange={this.handleFileChange}
                   />
 
@@ -290,10 +256,13 @@ transition`}
                   )}
                 </div>
 
+                {errors.screenshot && <p role="alert" className="text-red-500">{errors.screenshot}</p>}
+                {errors.submission && <p role="alert" className="text-red-500">{errors.submission}</p>}
+
                 {/* SUBMIT */}
                 <button
                   type="submit"
-                  disabled={isSubmitting || txnUnique === false}
+                  disabled={isSubmitting || txnUnique !== true}
                   className="w-full cyber-btn py-4 flex justify-center gap-3 disabled:opacity-50"
                 >
                   {isSubmitting ? (
@@ -317,4 +286,4 @@ transition`}
   }
 }
 
-export default Payment;
+export default withRouter(Payment);

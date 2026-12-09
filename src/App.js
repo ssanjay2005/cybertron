@@ -9,7 +9,7 @@ import Success from "./components/Success";
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={process.env.PUBLIC_URL || "/"}>
       <div className="relative min-h-screen bg-[#05090c] text-white overflow-hidden">
 
         {/* 🌌 GLOBAL BACKGROUND */}
@@ -24,15 +24,7 @@ export default function App() {
             <Route path="/" element={<Hero />} />
             <Route path="/register" element={<Register />} />
             <Route path="/payment" element={<Payment />} />
-           <Route
-  path="/success"
-  element={
-    localStorage.getItem("paymentDone") === "true"
-      ? <Success />
-      : <Navigate to="/" replace />
-  }
-/>
-
+            <Route path="/success" element={<Success />} />
 
             {/* 🔥 CATCH ALL WRONG PATHS */}
             <Route path="*" element={<Navigate to="/" replace />} />

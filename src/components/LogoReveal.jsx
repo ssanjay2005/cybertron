@@ -49,7 +49,7 @@ export default function LogoReveal({ onDone }) {
         <div className="relative">
           {/* Glitch layer 1 */}
           <img
-            src="/logo.png"
+            src={`${process.env.PUBLIC_URL}/logo.png`}
             alt=""
             className="
               absolute inset-0
@@ -62,7 +62,7 @@ export default function LogoReveal({ onDone }) {
 
           {/* Glitch layer 2 */}
           <img
-            src="/logo.png"
+            src={`${process.env.PUBLIC_URL}/logo.png`}
             alt=""
             className="
               absolute inset-0
@@ -75,7 +75,7 @@ export default function LogoReveal({ onDone }) {
 
           {/* Main logo */}
           <img
-            src="/logo.png"
+            src={`${process.env.PUBLIC_URL}/logo.png`}
             alt="Cybertron Logo"
             className="
               relative

@@ -1,29 +1,10 @@
-import { useNavigate } from "react-router-dom";
-import { useEffect, useRef } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { CheckCircle, ArrowLeft } from "lucide-react";
 
 export default function Success() {
   const navigate = useNavigate();
-  const verifiedRef = useRef(false);
-
-  useEffect(() => {
-    if (verifiedRef.current) return;
-
-    const paymentDone = localStorage.getItem("paymentDone");
-
-    if (paymentDone !== "true") {
-      navigate("/", { replace: true });
-      return;
-    }
-
-    verifiedRef.current = true;
-
-    // ✅ DELAY removal (CRITICAL)
-    setTimeout(() => {
-      localStorage.removeItem("paymentDone");
-    }, 0);
-
-  }, [navigate]);
+  const { state } = useLocation();
+  if (!state?.registrationId) return <Navigate to="/" replace />;
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4">
@@ -35,6 +16,8 @@ export default function Success() {
         <p className="text-gray-300 mb-6">
           Payment submitted successfully. Verification in progress.
         </p>
+
+        <p className="text-gray-300 mb-6">Registration ID {state.registrationId}</p>
 
         <button
           onClick={() => navigate("/", { replace: true })}
