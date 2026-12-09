@@ -78,7 +78,7 @@ checkTxnUnique = async (txn) => {
   this.setState({ checkingTxn: true });
 
   try {
-    const data = await postJSON("/check-unique", {
+    const data = await postJSON("/check-txn-unique", {
       transactionId: txn,
     });
 
